@@ -6,12 +6,13 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+import albumentations as A
+from albumentations.pytorch import ToTensorV2
 
-from .dataset import get_transforms
 from .model import Encoder, Decoder
 from .chemistry import convert_graph_to_smiles
 from .tokenizer import get_tokenizer
-
+from .augment import CropWhite
 
 BOND_TYPES = ["", "single", "double", "triple", "aromatic", "solid wedge", "dashed wedge"]
 
@@ -22,6 +23,19 @@ def safe_load(module, module_states):
     missing_keys, unexpected_keys = module.load_state_dict(remove_prefix(module_states), strict=False)
     return
 
+def get_transforms(input_size, debug=False):
+    trans_list = []
+    trans_list.append(CropWhite(pad=5))
+    trans_list.append(A.Resize(input_size, input_size))
+    if not debug:
+        mean = [0.485, 0.456, 0.406]
+        std = [0.229, 0.224, 0.225]
+        trans_list += [
+            A.ToGray(p=1),
+            A.Normalize(mean=mean, std=std),
+            ToTensorV2(),
+        ]
+    return A.Compose(trans_list, keypoint_params=A.KeypointParams(format='xy', remove_invisible=False))
 
 class MolScribe:
 
@@ -39,7 +53,7 @@ class MolScribe:
         self.device = device
         self.tokenizer = get_tokenizer(args)
         self.encoder, self.decoder = self._get_model(args, self.tokenizer, self.device, model_states)
-        self.transform = get_transforms(args.input_size, augment=False)
+        self.transform = get_transforms(args.input_size)
         self.num_workers = num_workers
 
     def _get_args(self, args_states=None):
